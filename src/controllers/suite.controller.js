@@ -21,8 +21,10 @@ exports.getOne = base.getOne;
 exports.create = base.create;
 exports.update = base.update;
 
-// Deleting a suite with upcoming stays would leave those bookings pointing at nothing
+// Deleting a suite with upcoming stays would leave those bookings pointing at nothing,
+// so it is refused unless the admin confirms with ?force=true ("Delete anyway" in the panel)
 exports.remove = catchAsync(async (req, res, next) => {
+  if (req.query.force === 'true') return base.remove(req, res, next);
   const today = new Date().toISOString().slice(0, 10);
   const upcoming = await Booking.countDocuments({
     suite: req.params.id,
