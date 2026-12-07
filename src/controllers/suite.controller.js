@@ -31,9 +31,11 @@ const addDays = (d, n) => new Date(new Date(d + 'T00:00:00Z').getTime() + n * 86
 /**
  * PUT /api/suites/:id/date-prices { from, to, price } — sets the nightly price of every night
  * from `from` to `to` (both included). price empty / null puts those nights back to the usual price.
+ * `weekdays` (optional, 0 = Sunday … 6 = Saturday) changes only those days of the week, e.g. [5, 6].
  */
 exports.setDatePrices = catchAsync(async (req, res) => {
-  const { from, to = from, price } = req.body || {};
+  const { from, to = from, price, weekdays } = req.body || {};
+  const days = Array.isArray(weekdays) && weekdays.length ? new Set(weekdays.map(Number)) : null;
   if (!isDay(from) || !isDay(to) || to < from) throw ApiError.badRequest('Choose the first and last night');
   if ((new Date(to) - new Date(from)) / 86400000 > 366) throw ApiError.badRequest('Choose at most a year at a time');
   const clear = price === null || price === '' || price === undefined;
@@ -43,6 +45,7 @@ exports.setDatePrices = catchAsync(async (req, res) => {
   if (!suite) throw ApiError.notFound('Suite not found');
   const prices = new Map((suite.datePrices || []).map((p) => [p.date, p.price]));
   for (let d = from; d <= to; d = addDays(d, 1)) {
+    if (days && !days.has(new Date(d + 'T00:00:00Z').getUTCDay())) continue;
     // The suite's usual price needs no entry of its own
     if (clear || Number(price) === suite.price) prices.delete(d);
     else prices.set(d, Math.round(Number(price) * 100) / 100);
