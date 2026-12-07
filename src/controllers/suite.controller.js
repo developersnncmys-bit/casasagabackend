@@ -19,7 +19,43 @@ const base = crud(Suite, {
 exports.list = base.list;
 exports.getOne = base.getOne;
 exports.create = base.create;
-exports.update = base.update;
+// Date prices are left alone here: the suite page may still hold an older copy of them
+exports.update = catchAsync(async (req, res, next) => {
+  if (req.body) delete req.body.datePrices;
+  return base.update(req, res, next);
+});
+
+const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
+const addDays = (d, n) => new Date(new Date(d + 'T00:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10);
+
+/**
+ * PUT /api/suites/:id/date-prices { from, to, price } — sets the nightly price of every night
+ * from `from` to `to` (both included). price empty / null puts those nights back to the usual price.
+ */
+exports.setDatePrices = catchAsync(async (req, res) => {
+  const { from, to = from, price } = req.body || {};
+  if (!isDay(from) || !isDay(to) || to < from) throw ApiError.badRequest('Choose the first and last night');
+  if ((new Date(to) - new Date(from)) / 86400000 > 366) throw ApiError.badRequest('Choose at most a year at a time');
+  const clear = price === null || price === '' || price === undefined;
+  if (!clear && !(Number(price) >= 1 && Number(price) <= 1000000)) throw ApiError.badRequest('Enter a nightly price of at least ₹1');
+
+  const suite = await Suite.findById(req.params.id);
+  if (!suite) throw ApiError.notFound('Suite not found');
+  const prices = new Map((suite.datePrices || []).map((p) => [p.date, p.price]));
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    // The suite's usual price needs no entry of its own
+    if (clear || Number(price) === suite.price) prices.delete(d);
+    else prices.set(d, Math.round(Number(price) * 100) / 100);
+  }
+  // Nights more than a year past are dropped; bookings keep the prices they were made at
+  const oldest = addDays(new Date().toISOString().slice(0, 10), -366);
+  suite.datePrices = [...prices]
+    .filter(([date]) => date >= oldest)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, p]) => ({ date, price: p }));
+  await suite.save();
+  res.json({ success: true, data: suite });
+});
 
 // Deleting a suite with upcoming stays would leave those bookings pointing at nothing,
 // so it is refused unless the admin confirms with ?force=true ("Delete anyway" in the panel)

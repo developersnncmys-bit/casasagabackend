@@ -24,6 +24,7 @@ exports.content = catchAsync(async (req, res) => {
     Story.find({ active: true }).sort({ order: 1 }),
   ]);
   const s = settings.toJSON();
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   res.json({
     success: true,
     data: {
@@ -44,7 +45,8 @@ exports.content = catchAsync(async (req, res) => {
         convenienceFee: s.invoice?.convenienceFee || 0,
         convenienceFeeType: s.invoice?.convenienceFeeType || 'fixed',
       },
-      suites: plain(suites),
+      // Prices for particular nights: only the ones still to come (a day's grace for time zones)
+      suites: plain(suites).map((st) => ({ ...st, datePrices: (st.datePrices || []).filter((p) => p.date >= yesterday) })),
       addons: plain(addons),
       gallery: plain(gallery).map(({ id, ...g }) => g),
       stories: plain(stories).map(({ id, ...st }) => st),

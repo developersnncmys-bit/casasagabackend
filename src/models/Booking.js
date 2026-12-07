@@ -43,7 +43,10 @@ const bookingSchema = new mongoose.Schema(
     source: { type: String, enum: BOOKING_SOURCES, default: 'website' },
 
     // Pricing — worked out by the server (see services/booking.service.js)
-    rate: { type: Number, min: 0, default: 0 }, // nightly price agreed for this stay
+    rate: { type: Number, min: 0, default: 0 }, // nightly price agreed for this stay (the average when nights differ)
+    // Each night's price when the suite has prices for particular dates (Calendar → Prices);
+    // empty = every night at `rate`
+    nightRates: [{ _id: false, date: String, price: Number }],
     nights: { type: Number, default: 0 },
     roomTotal: { type: Number, default: 0 },
     // Guests beyond what the suite's price covers, at the agreed nightly charge each

@@ -43,7 +43,13 @@ function confirmationHtml(b, { location, policies, contact, suite }) {
     `<tr><td style="padding:10px 0;border-bottom:1px solid ${C.line};color:${C.muted};font-size:14px">${label}</td>` +
     `<td style="padding:10px 0;border-bottom:1px solid ${C.line};text-align:right;font-size:${strong ? 18 : 14}px;color:${strong ? C.gold2 : C.ink};${strong ? 'font-weight:600' : ''}">${value}</td></tr>`;
   const bill = [
-    row(`Base fee · ${plural(b.nights, 'night')} × ${inr(b.rate)}`, inr(b.roomTotal)),
+    // Nights at different prices (Calendar → Prices) are listed one by one
+    row(
+      new Set((b.nightRates || []).map((n) => n.price)).size > 1
+        ? `Base fee · ${b.nightRates.map((n) => `${esc(n.date.slice(8))}/${esc(n.date.slice(5, 7))} ${inr(n.price)}`).join(', ')}`
+        : `Base fee · ${plural(b.nights, 'night')} × ${inr(b.rate)}`,
+      inr(b.roomTotal),
+    ),
     b.extraGuestTotal > 0 && row(`Extra guest${b.extraGuests > 1 ? `s (${b.extraGuests})` : ''} · ${plural(b.nights, 'night')} × ${inr(b.extraGuestRate)}`, inr(b.extraGuestTotal)),
     ...(b.addonItems || []).map((a) => row(esc(a.title), a.price == null ? 'Price on request' : inr(a.price))),
     b.discount > 0 && row(b.discountNote ? `Discount · ${esc(b.discountNote)}` : 'Discount', `− ${inr(b.discount)}`),

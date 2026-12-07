@@ -12,6 +12,15 @@ const suiteSchema = new mongoose.Schema(
     mood: { type: String, trim: true, default: '' },
     tag: { type: String, trim: true, default: '' },
     price: { type: Number, required: [true, 'Enter the nightly price'], min: 0 },
+    // Prices for particular nights (Calendar → Prices), e.g. weekends or festivals. A night not
+    // listed costs `price`. Changed only through PUT /api/suites/:id/date-prices.
+    datePrices: [
+      {
+        _id: false,
+        date: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
+        price: { type: Number, required: true, min: 0 },
+      },
+    ],
     img: { type: String, required: [true, 'Add a main photo'] },
     accent: { type: String, default: '#d8b56a' },
     size: { type: String, default: '' },

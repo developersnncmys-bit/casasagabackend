@@ -110,13 +110,25 @@ async function assertAvailable(data, excludeId) {
 }
 
 /**
+ * The price of each night of [checkIn, checkOut): the suite's price for that date
+ * (Calendar → Prices), else its usual price. Same as the website's nightlyPrices.
+ */
+function nightlyRates(suite, checkIn, checkOut) {
+  if (!isDay(checkIn) || !isDay(checkOut) || checkOut <= checkIn) return [];
+  const special = new Map((suite.datePrices || []).map((p) => [p.date, p.price]));
+  const out = [];
+  for (let d = checkIn; d < checkOut; d = addDays(d, 1)) out.push({ date: d, price: special.get(d) ?? suite.price });
+  return out;
+}
+
+/**
  * The suite's offer for a stay: { amount, note } — % off or ₹ off per night on the base fee,
  * while the offer runs (discountUntil = last check-in date it covers). Same sums as the website.
  */
-function suiteOffer(suite, nights, rate, checkIn) {
+function suiteOffer(suite, nights, roomTotal, checkIn) {
   const value = Number(suite.discountValue) || 0;
   if (!value || !nights || (suite.discountUntil && checkIn > suite.discountUntil)) return { amount: 0, note: '' };
-  const base = nights * rate;
+  const base = roomTotal;
   const amount = money(Math.min(base, suite.discountType === 'flat' ? value * nights : (base * Math.min(value, 100)) / 100));
   const what = suite.discountType === 'flat' ? `₹${value.toLocaleString('en-IN')} off per night` : `${value}% off`;
   return { amount, note: suite.discountLabel ? `${suite.discountLabel} · ${what}` : what };
@@ -135,15 +147,24 @@ async function prepare(data, previous) {
 
   const nights = nightsBetween(data.checkIn, data.checkOut);
 
-  // Nightly rate: one the admin typed wins; moving to another suite takes that suite's
-  // price; otherwise the rate already agreed for this booking stays.
-  // 0 / empty means "not given" — older bookings carry a default rate of 0
+  // Nightly rate: one the admin typed wins (every night at that rate). Otherwise a new booking,
+  // a move to another suite, or the admin emptying the rate box takes the suite's calendar
+  // prices night by night (Calendar → Prices; the usual price on other nights); new dates on a
+  // booking priced that way are priced again; otherwise the rates already agreed stay.
+  // 0 means "not given" — older bookings carry a default rate of 0
   const sentRate = Number(data.rate) > 0;
   const typedNewRate = sentRate && (!previous || Number(data.rate) !== previous.rate);
+  const askedAuto = !!previous && data.rate === '';
+  const agreedNights = (previous?.nightRates || []).map((n) => ({ date: n.date, price: n.price }));
+  const datesChanged = !!previous && (previous.checkIn !== data.checkIn || previous.checkOut !== data.checkOut);
+  let nightRates = [];
   let rate;
   if (typedNewRate) rate = Number(data.rate);
-  else if (!previous || previous.suite !== data.suite) rate = suite.price;
+  else if (!previous || previous.suite !== data.suite || askedAuto || (agreedNights.length && datesChanged)) nightRates = nightlyRates(suite, data.checkIn, data.checkOut);
+  else if (agreedNights.length) nightRates = agreedNights;
   else rate = previous.rate ?? suite.price;
+  if (nightRates.length) rate = nightRates.reduce((t, n) => t + n.price, 0) / nightRates.length;
+  else if (rate === undefined) rate = suite.price; // no nights yet
   rate = money(rate);
 
   // Add-ons: keep the price already agreed for each, or the one the admin typed, else the catalogue price
@@ -161,7 +182,7 @@ async function prepare(data, previous) {
     const taxRate = k ? k.taxRate ?? previous.taxRate ?? 0 : a.taxRate ?? pricing.addonTaxRate ?? 0;
     return { id: a._id, title: a.title, price: price === '' || price === null || price === undefined ? null : money(price), taxRate };
   });
-  const roomTotal = money(nights * rate);
+  const roomTotal = money(nightRates.length ? nightRates.reduce((t, n) => t + n.price, 0) : nights * rate);
   const addonTotal = money(addonItems.reduce((t, a) => t + (a.price || 0), 0));
 
   // Guests: the suite's price covers includedGuests; each guest beyond that pays the extra-guest
@@ -193,7 +214,7 @@ async function prepare(data, previous) {
   let discount = money(data.discount);
   let discountNote = data.discountNote ?? previous?.discountNote ?? '';
   if ((data.online ?? previous?.online) && stayChanged && !typed('discount')) {
-    const offer = suiteOffer(suite, nights, rate, data.checkIn);
+    const offer = suiteOffer(suite, nights, roomTotal, data.checkIn);
     discount = offer.amount;
     discountNote = offer.note;
   }
@@ -219,6 +240,7 @@ async function prepare(data, previous) {
     ...data,
     suiteName: suite.name,
     rate,
+    nightRates,
     nights,
     addons: addonItems.map((a) => a.id),
     addonItems,
@@ -255,4 +277,4 @@ function stampStatus(data, previousStatus) {
   return out;
 }
 
-module.exports = { suiteOffer, prepare, assertAvailable, availability, occupancy, stampStatus, nightsBetween, isDay };
+module.exports = { nightlyRates, suiteOffer, prepare, assertAvailable, availability, occupancy, stampStatus, nightsBetween, isDay };
